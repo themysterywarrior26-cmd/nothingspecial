@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>WordWall Mini - Kod</title>
+  <style>
+    :root{--accent:#2b6cb0;--bg:#f7fafc;--card:#ffffff}
+    body{font-family:Inter,ui-sans-serif,system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue";background:var(--bg);color:#111;margin:0;padding:20px;box-sizing:border-box}
+    .container{max-width:1000px;margin:0 auto}
+    header{display:flex;gap:12px;align-items:center;margin-bottom:18px}
+    header h1{font-size:20px;margin:0}
+    .grid{display:grid;grid-template-columns:1fr 320px;gap:18px}
+    .card{background:var(--card);border-radius:10px;padding:14px;box-shadow:0 6px 20px rgba(16,24,40,.06)}
+    label{display:block;font-size:13px;margin-bottom:6px;color:#334155}
+    input[type="text"], textarea, select{width:100%;padding:8px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:10px;font-size:14px}
+    button{background:var(--accent);color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid #cfe3fb}
+    .small{font-size:13px;padding:6px 8px}
+    .section-title{font-weight:600;margin:6px 0 12px}
+    .list{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;padding-right:6px}
+    .item{display:flex;justify-content:space-between;align-items:center;padding:8px;border-radius:8px;background:#f8fafc;border:1px dashed #e6eefc}
+    .controls{display:flex;gap:8px}
+    .play-area{min-height:260px;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center}
+    .question{font-weight:600}
+    .choices{display:flex;flex-direction:column;gap:8px;width:100%}
+    .match-grid{display:flex;gap:20px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+    .col{min-width:160px}
+    .dropzone{min-height:46px;padding:8px;border-radius:8px;border:2px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;background:white}
+    .draggable{padding:8px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;cursor:grab}
+    .result{padding:10px;border-radius:8px}
+    footer{margin-top:18px;text-align:center;color:#475569;font-size:13px}
+    @media (max-width:900px){.grid{grid-template-columns:1fr;}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>WordWall Mini — Kod oleh ChatGPT</h1>
+      <div style="margin-left:auto">
+        <button id="clearData" class="ghost small">Kosongkan Data</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Play area -->
+      <div>
+        <div class="card">
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="modeSelect">
+              <option value="quiz">Multiple-choice Quiz</option>
+              <option value="matching">Matching (Drag & Drop)</option>
+            </select>
+            <button id="startBtn">Mula</button>
+            <button id="nextBtn" class="ghost small">Seterusnya</button>
+            <div style="margin-left:auto">
+              <strong>Skor: </strong><span id="score">0</span>
+            </div>
+          </div>
+
+          <div id="playArea" class="play-area" style="margin-top:12px">
+            <div class="question">Tekan "Mula" untuk bermain atau pilih soalan dari editor.</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <div class="section-title">Hasil</div>
+          <div id="resultBox">Tiada keputusan lagi.</div>
+        </div>
+      </div>
+
+      <!-- Right: Editor -->
+      <div>
+        <div class="card">
+          <div class="section-title">Editor Soalan</div>
+          <label>Jenis</label>
+          <select id="typeSel">
+            <option value="mcq">Multiple Choice</option>
+            <option value="match">Matching (pair)</option>
+          </select>
+
+          <!-- MCQ form -->
+          <div id="mcqForm">
+            <label>Soalan</label>
+            <input id="mcqQuestion" type="text" placeholder="Taip soalan...">
+            <label>Pilihan (satu setiap baris)</label>
+            <textarea id="mcqChoices" rows="4" placeholder="Contoh: A\nB\nC\nD"></textarea>
+            <label>Index jawapan betul (mula dari 0)</label>
+            <input id="mcqAnswer" type="text" placeholder="Contoh: 2">
+            <button id="addMcq">Tambah MCQ</button>
+          </div>
+
+          <!-- Match form -->
+          <div id="matchForm" style="display:none">
+            <label>Baris pasangan (format: kiri ; kanan) setiap baris</label>
+            <textarea id="matchPairs" rows="5" placeholder="Contoh:\nKucing ; Cat\nAnjing ; Dog"></textarea>
+            <button id="addMatch">Tambah Matching</button>
+          </div>
+
+          <hr style="margin:12px 0;border:none;border-top:1px solid #eef2ff" />
+
+          <div class="section-title">Soalan Tersimpan</div>
+          <div class="list" id="savedList"></div>
+
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Tips: boleh tambah banyak MCQ & Matching. Data disimpan dalam browser (localStorage).
+    </footer>
+  </div>
+
+<script>
+/* Simple WordWall-like mini app
+   - Stores data in localStorage under key "ww_data"
+   - Supports MCQ items and Matching items
+*/
+
+const STORAGE_KEY = 'ww_data_v1'
+let data = { mcq: [], match: [] }
+let state = { mode:'quiz', currentIndex:0, score:0, order:[] }
+
+function loadData(){
+  const raw = localStorage.getItem(STORAGE_KEY)
+  if(raw){ try{ data = JSON.parse(raw) }catch(e){ console.error(e) } }
+  renderSaved()
+}
+function saveData(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); renderSaved() }
+function clearData(){ if(confirm('Kosongkan semua soalan tersimpan?')){ data={mcq:[],match:[]}; saveData(); alert('Data dibersihkan') } }
+
+function renderSaved(){
+  const el = document.getElementById('savedList'); el.innerHTML = ''
+  data.mcq.forEach((q,i)=>{
+    const div = document.createElement('div'); div.className='item'
+    div.innerHTML = `<div style="max-width:70%"><strong>MCQ</strong> - ${escapeHtml(q.q)}</div>
+      <div class="controls">
+        <button class="ghost small" onclick="editMcq(${i})">Edit</button>
+        <button class="small" onclick="deleteMcq(${i})">Padam</button>
+      </div>`
+    el.appendChild(div)
+  })
+  data.match.forEach((m,i)=>{
+    const div = document.createElement('div'); div.className='item'
+    div.innerHTML = `<div style="max-width:70%"><strong>Match</strong> - ${m.pairs.length} pasangan</div>
+      <div class="controls">
+        <button class="ghost small" onclick="editMatch(${i})">Edit</button>
+        <button class="small" onclick="deleteMatch(${i})">Padam</button>
+      </div>`
+    el.appendChild(div)
+  })
+}
+
+/* Helper */
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])) }
+
+/* Editor actions */
+document.getElementById('typeSel').addEventListener('change', e=>{
+  const t = e.target.value
+  document.getElementById('mcqForm').style.display = t==='mcq' ? '' : 'none'
+  document.getElementById('matchForm').style.display = t==='match' ? '' : 'none'
+})
+
+document.getElementById('addMcq').addEventListener('click', ()=>{
+  const q = document.getElementById('mcqQuestion').value.trim()
+  const choicesRaw = document.getElementById('mcqChoices').value.trim()
+  const ans = parseInt(document.getElementById('mcqAnswer').value.trim())
+  if(!q || !choicesRaw || isNaN(ans)){ alert('Sila isi soalan, pilihan dan index jawapan betul'); return }
+  const choices = choicesRaw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
+  if(ans<0 || ans>=choices.length){ alert('Index jawapan tidak valid'); return }
+  data.mcq.push({ q, choices, ans })
+  saveData()
+  document.getElementById('mcqQuestion').value=''; document.getElementById('mcqChoices').value=''; document.getElementById('mcqAnswer').value=''
+})
+
+document.getElementById('addMatch').addEventListener('click', ()=>{
+  const raw = document.getElementById('matchPairs').value.trim()
+  if(!raw){ alert('Isi pasangan dahulu'); return }
+  const pairs = raw.split(/\r?\n/).map(line=>{
+    const parts = line.split(';').map(p=>p.trim())
+    if(parts.length<2) return null
+    return { left: parts[0], right: parts.slice(1).join(';') }
+  }).filter(Boolean)
+  if(pairs.length===0){ alert('Format salah. Gunakan "kiri ; kanan" setiap baris.'); return }
+  data.match.push({ pairs })
+  saveData()
+  document.getElementById('matchPairs').value=''
+})
+
+/* Edit/Delete */
+window.deleteMcq = i => { if(confirm('Padam soalan ini?')){ data.mcq.splice(i,1); saveData() } }
+window.deleteMatch = i => { if(confirm('Padam item matching?')){ data.match.splice(i,1); saveData() } }
+window.editMcq = i => {
+  const item = data.mcq[i]
+  document.getElementById('typeSel').value='mcq'; document.getElementById('mcqForm').style.display=''; document.getElementById('matchForm').style.display='none'
+  document.getElementById('mcqQuestion').value = item.q
+  document.getElementById('mcqChoices').value = item.choices.join('\n')
+  document.getElementById('mcqAnswer').value = item.ans
+  if(confirm('Tekan OK untuk padam item lama selepas anda tekan "Tambah MCQ" jika mahu ganti.')){ data.mcq.splice(i,1); saveData() }
+}
+window.editMatch = i => {
+  const item = data.match[i]
+  document.getElementById('typeSel').value='match'; document.getElementById('mcqForm').style.display='none'; document.getElementById('matchForm').style.display=''
+  document.getElementById('matchPairs').value = item.pairs.map(p=>`${p.left} ; ${p.right}`).join('\n')
+  if(confirm('Tekan OK untuk padam item lama selepas anda tekan "Tambah Matching" jika mahu ganti.')){ data.match.splice(i,1); saveData() }
+}
+
+/* Play logic */
+document.getElementById('modeSelect').addEventListener('change', e=>state.mode = e.target.value)
+document.getElementById('startBtn').addEventListener('click', startGame)
+document.getElementById('nextBtn').addEventListener('click', nextItem)
+document.getElementById('clearData').addEventListener('click', clearData)
+
+function startGame(){
+  state.mode = document.getElementById('modeSelect').value
+  state.score = 0; state.currentIndex = 0; state.order = []
+  document.getElementById('score').innerText = state.score
+  const pool = state.mode==='quiz' ? data.mcq : data.match
+  if(!pool || pool.length===0){ alert('Tiada item untuk mod ini. Tambah melalui Editor di sebelah kanan.'); return }
+  // create random order
+  state.order = Array.from(Array(pool.length).keys()).sort(()=>Math.random()-0.5)
+  showItem()
+  document.getElementById('resultBox').innerText = 'Bermain...'
+}
+
+function showItem(){
+  const play = document.getElementById('playArea'); play.innerHTML = ''
+  const pool = state.mode==='quiz' ? data.mcq : data.match
+  const idx = state.order[state.currentIndex]
+  if(idx===undefined){ play.innerHTML = '<div>Tamat — tekan "Mula" untuk main semula.</div>'; return }
+  if(state.mode==='quiz'){
+    const item = pool[idx]
+    const qdiv = document.createElement('div'); qdiv.style.width='100%'
+    qdiv.innerHTML = `<div class="question">${escapeHtml(item.q)}</div>`
+    const choices = document.createElement('div'); choices.className='choices'
+    item.choices.forEach((c,ci)=>{
+      const label = document.createElement('label')
+      label.innerHTML = `<input type="radio" name="choice" value="${ci}"> ${escapeHtml(c)}`
+      choices.appendChild(label)
+    })
+    const btn = document.createElement('button'); btn.textContent='Semak Jawapan'; btn.style.marginTop='8px'
+    btn.onclick = () => {
+      const sel = document.querySelector('input[name="choice"]:checked')
+      if(!sel){ alert('Pilih satu jawapan'); return }
+      const chosen = parseInt(sel.value)
+      const correct = item.ans
+      if(chosen===correct){
+        state.score += 1
+        document.getElementById('resultBox').innerHTML = `<div class="result" style="background:#ecfdf5;border:1px solid #bbf7d0">Betul! +1</div>`
+      } else {
+        document.getElementById('resultBox').innerHTML = `<div class="result" style="background:#fff1f2;border:1px solid #fecaca">Salah. Jawapan betul: ${escapeHtml(item.choices[correct])}</div>`
+      }
+      document.getElementById('score').innerText = state.score
+    }
+    qdiv.appendChild(choices); qdiv.appendChild(btn); play.appendChild(qdiv)
+  } else {
+    const item = pool[idx]
+    // produce shuffled left and right
+    const left = item.pairs.map(p=>p.left)
+    const right = item.pairs.map(p=>p.right)
+    const rightShuf = right.slice().sort(()=>Math.random()-0.5)
+    const matchGrid = document.createElement('div'); matchGrid.className='match-grid'
+    const colL = document.createElement('div'); colL.className='col'
+    const colR = document.createElement('div'); colR.className='col'
+
+    colL.innerHTML = '<div style="font-weight:600;margin-bottom:8px">Kiri</div>'
+    colR.innerHTML = '<div style="font-weight:600;margin-bottom:8px">Kanan</div>'
+
+    left.forEach((text, i)=>{
+      const d = document.createElement('div'); d.className='draggable'; d.draggable=true
+      d.innerText = text; d.dataset.key = i; d.style.marginBottom='8px'
+      d.addEventListener('dragstart', ev => { ev.dataTransfer.setData('text/plain', ev.target.dataset.key) })
+      colL.appendChild(d)
+    })
+
+    // create dropzones for each right item
+    rightShuf.forEach((text, j)=>{
+      const drop = document.createElement('div'); drop.className='dropzone'
+      drop.dataset.right = text
+      const inner = document.createElement('div'); inner.innerText = text; inner.style.fontWeight='600'
+      drop.appendChild(inner)
+      drop.addEventListener('dragover', ev=>{ ev.preventDefault() })
+      drop.addEventListener('drop', ev=>{
+        ev.preventDefault()
+        const leftKey = ev.dataTransfer.getData('text/plain')
+        // mark match
+        if(!leftKey && leftKey!=='0') return
+        // attach small badge to drop
+        const existing = drop.querySelector('.attached')
+        if(existing) existing.remove()
+        const badge = document.createElement('div'); badge.className='attached'; badge.style.marginTop='8px'
+        badge.innerText = left[leftKey]
+        badge.style.padding='6px'; badge.style.border='1px solid #cbd5e1'; badge.style.borderRadius='6px'; badge.style.background='#f8fafc'
+        drop.appendChild(badge)
+        drop.dataset.matchedKey = leftKey
+      })
+      colR.appendChild(drop)
+    })
+
+    matchGrid.appendChild(colL); matchGrid.appendChild(colR)
+    const checkBtn = document.createElement('button'); checkBtn.textContent='Semak Padanan'
+    checkBtn.onclick = ()=>{
+      const drops = colR.querySelectorAll('.dropzone')
+      let correctCount = 0
+      drops.forEach(d=>{
+        const matchedKey = d.dataset.matchedKey
+        if(matchedKey===undefined) return
+        const leftText = left[matchedKey]
+        const rightText = d.dataset.right
+        // find real pair
+        const ok = item.pairs.some(p => p.left===leftText && p.right===rightText)
+        if(ok) correctCount++
+      })
+      if(correctCount === item.pairs.length){
+        state.score += item.pairs.length
+        document.getElementById('resultBox').innerHTML = `<div class="result" style="background:#ecfdf5">Semua betul! +${item.pairs.length}</div>`
+      } else {
+        document.getElementById('resultBox').innerHTML = `<div class="result" style="background:#fff1f2">Betul ${correctCount} / ${item.pairs.length}</div>`
+      }
+      document.getElementById('score').innerText = state.score
+    }
+
+    play.appendChild(matchGrid)
+    play.appendChild(checkBtn)
+  }
+}
+
+function nextItem(){
+  const pool = state.mode==='quiz' ? data.mcq : data.match
+  if(state.currentIndex < state.order.length-1){ state.currentIndex += 1; showItem() }
+  else { alert('Tiada item seterusnya. Tamat!'); showItem(); }
+}
+
+/* Init */
+loadData()
+document.getElementById('modeSelect').value = 'quiz'
+document.getElementById('typeSel').value = 'mcq'
+</script>
+</body>
+</html>
